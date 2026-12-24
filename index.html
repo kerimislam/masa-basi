@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Masa Başı Hareket Asistanı</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2563eb">
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#f0f4f8;margin:0;color:#1e293b}
   .card{background:#fff;max-width:520px;margin:24px auto;padding:24px;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,.08)}
@@ -40,6 +42,7 @@
     <label>İş bitişi</label>
     <input type="time" id="end" value="18:00">
     <button id="startBtn">Başlat</button>
+    <button id="testBtn" class="sec">Bildirim testi</button>
     <button id="defaultBtn" class="sec">Varsayılana sıfırla</button>
     <p class="text">Her saat başı kısa hareket molası, başlangıçtan 1 saat sonra ve sonrasında her 2 saatte bir yürüme uyarısı, öğle arasından 10 dakika sonra tam egzersiz ve her 20 dakikada bir göz hatırlatıcısı gelir. Uyarılar masaüstü bildirimi olarak gelir.</p>
     <div id="notifWarn" class="warn hidden">Bildirimler kapalı. Tarayıcı izin isteğini kabul edin, ya da macOS Sistem Ayarları › Bildirimler bölümünden tarayıcıya izin verin.</div>
@@ -125,11 +128,26 @@ function loadSaved() {
 function saveCfg(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
 
 // ---- Bildirim ----
+let swReg = null;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
+}
+
 function notify(title, body, tag) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const n = new Notification(title, { body, tag, requireInteraction: true });
-  n.onclick = () => { window.focus(); n.close(); };
+  const opts = { body, tag, requireInteraction: true };
+  if (swReg) swReg.showNotification(title, opts);
+  else new Notification(title, opts);
 }
+
+$('testBtn').onclick = () => {
+  if (!('Notification' in window)) { alert('Bu tarayıcı bildirimleri desteklemiyor.'); return; }
+  Notification.requestPermission().then(p => {
+    if (p === 'granted') notify('✅ Test', 'Bildirimler çalışıyor.', 'test');
+    else alert('Bildirim izni verilmedi. Chrome adres çubuğundaki kilit simgesinden bildirimlere izin verin.');
+  });
+};
+  
 function askPermission() {
   if (!('Notification' in window)) { $('notifWarn').classList.remove('hidden'); return; }
   if (Notification.permission === 'default') Notification.requestPermission().then(p => {
