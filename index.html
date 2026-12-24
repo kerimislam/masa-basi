@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Masa Başı Hareket Asistanı</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#f0f4f8;margin:0;color:#1e293b}
+  .card{background:#fff;max-width:520px;margin:24px auto;padding:24px;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,.08)}
+  h1{font-size:22px;margin:0 0 16px;text-align:center}
+  label{display:block;margin:12px 0 4px;font-weight:600;font-size:14px}
+  input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;box-sizing:border-box}
+  button{background:#2563eb;color:#fff;border:0;padding:12px 16px;border-radius:10px;font-size:16px;cursor:pointer;margin-top:12px;width:100%}
+  button.sec{background:#64748b}
+  button.red{background:#dc2626}
+  .hidden{display:none !important}
+  #status{font-size:15px;padding:12px;border-radius:10px;background:#eff6ff;margin-bottom:8px}
+  .visual{font-size:72px;text-align:center;margin:8px 0}
+  .anim{animation:pulse 1.5s infinite}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}
+  .center{text-align:center}
+  .text{font-size:15px;color:#475569;line-height:1.5}
+  .timer{font-size:56px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin:12px 0}
+  #log{font-size:13px;color:#64748b;max-height:140px;overflow:auto;border-top:1px solid #e2e8f0;margin-top:12px;padding-top:8px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🪑 Masa Başı Hareket Asistanı</h1>
+
+  <div id="setup">
+    <label>İş başlangıcı</label>
+    <input type="time" id="start" value="09:00">
+    <label>Öğle arası başlangıcı</label>
+    <input type="time" id="lunchStart" value="12:30">
+    <label>Öğle arası bitişi</label>
+    <input type="time" id="lunchEnd" value="13:30">
+    <label>İş bitişi</label>
+    <input type="time" id="end" value="18:00">
+    <button id="startBtn">Başlat</button>
+    <p class="text">Her saat başı kısa hareket molası, başlangıçtan 1 saat sonra ve sonrasında her 2 saatte bir yürüme uyarısı, öğle arasından 10 dakika sonra tam egzersiz ve her 20 dakikada bir göz hatırlatıcısı gelir. Uyarılar sesli okunur.</p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div id="status"></div>
+    <div id="nextInfo" class="text center"></div>
+
+    <div id="alert" class="hidden">
+      <div id="aIcon" class="visual anim"></div>
+      <h2 id="aTitle" class="center"></h2>
+      <div id="aText" class="text center"></div>
+      <button id="aBtn"></button>
+    </div>
+
+    <div id="session" class="hidden">
+      <div id="sIcon" class="visual anim"></div>
+      <div id="sTitle" class="center" style="font-weight:600;font-size:18px"></div>
+      <div id="sText" class="text center"></div>
+      <div id="timer" class="timer">00:00</div>
+      <button id="stopBtn" class="red">Bitir</button>
+    </div>
+
+    <div id="log"></div>
+    <button id="resetBtn" class="sec">Ayarlara dön</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const fmt = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+
+const MICRO = [
+  { icon: '🙂', title: 'Çene çekme', text: 'Başınızı düz tutun, çenenizi yavaşça geriye çekin. Bırakın.', sec: 15 },
+  { icon: '💪', title: 'Omuz silkme', text: 'Omuzlarınızı kulaklarınıza doğru kaldırın, geriye yuvarlayıp indirin.', sec: 15 },
+  { icon: '✋', title: 'Bilek çevirme', text: 'Ellerinizi çevirin, parmaklarınızı açıp kapatın.', sec: 15 },
+  { icon: '🦶', title: 'Ayak bileği', text: 'Ayaklarınızı yerden hafif kaldırıp ayak bileklerinizi çevirin.', sec: 15 }
+];
+
+const FULL = [
+  { icon: '↔️', title: 'Yan eğme (sağ)', text: 'Kulağınızı sağ omzunuza doğru yavaşça eğin, 8 saniye bekleyin.', sec: 75 },
+  { icon: '↔️', title: 'Yan eğme (sol)', text: 'Kulağınızı sol omzunuza doğru yavaşça eğin, 8 saniye bekleyin.', sec: 75 },
+  { icon: '🔄', title: 'Boyun çevirme', text: 'Başınızı yavaşça sağa, sonra sola çevirin. Her yönde bekleyin.', sec: 75 },
+  { icon: '🙂', title: 'Çene çekme', text: 'Başınızı düz tutun, çenenizi geriye çekin. 5 saniye bekleyin.', sec: 75 },
+  { icon: '💪', title: 'Omuz silkme ve yuvarlama', text: 'Omuzları kaldırın, geriye yuvarlayın, indirin. Tekrarlayın.', sec: 75 },
+  { icon: '🤏', title: 'Kürek kemiği sıkma', text: 'Kürek kemiklerinizi birbirine yaklaştırın, 5 saniye tutun, bırakın.', sec: 75 },
+  { icon: '🙆', title: 'Göğüs esnetme', text: 'Ellerinizi sırtınızın arkasında kenetleyin, göğsünüzü açın, 10 saniye tutun.', sec: 75 },
+  { icon: '🌬️', title: 'Derin nefes', text: 'Burnunuzdan yavaşça nefes alın, ağızdan uzun verin. Gevşeyin.', sec: 75 }
+];
+
+const WALK = [
+  { icon: '🚶', title: 'Yürüyüş başladı', text: 'Yavaş tempoda yürüyün, omuzlarınızı gevşetin.', sec: 120 },
+  { icon: '🚶', title: 'Yürümeye devam edin', text: 'Derin nefes alın, kollarınızı serbestçe sallayın.', sec: 120 },
+  { icon: '🚶', title: 'Yürümeye devam edin', text: 'Tempoyu koruyun, boynunuzu ve omuzlarınızı gevşetin.', sec: 120 },
+  { icon: '🚶', title: 'Yürümeye devam edin', text: 'Derin nefes alın, rahat yürümeye devam edin.', sec: 120 },
+  { icon: '🚶', title: 'Son dakikalar', text: 'Yavaşlayın, masanıza dönmeye hazırlanın.', sec: 120 }
+];
+
+const DEFS = {
+  walk:  { icon: '🚶', title: 'Ayağa kalkın ve yürüyün!', text: 'Masanızdan kalkın. Kalktığınızda düğmeye basın, 10 dakikalık yürüyüş sayacı başlasın.', btn: 'Kalktım, 10 dk yürüyüş', voice: 'Ayağa kalkın ve yürüyün. Kalktığınızda ekrandaki düğmeye basın.', steps: WALK },
+  micro: { icon: '🙆', title: 'Kısa hareket molası', text: 'Oturduğunuz yerde 1 dakikalık boyun, omuz, bilek ve ayak hareketleri.', btn: 'Başla (1 dk)', voice: 'Kısa hareket molası. Başlamak için ekrandaki düğmeye basın.', steps: MICRO },
+  full:  { icon: '🧘', title: '10 dakikalık tam egzersiz', text: 'Öğle sonrası tam egzersiz. Oturduğunuz yerde 8 hareketi sırayla yapın.', btn: 'Egzersize başla (10 dk)', voice: 'On dakikalık tam egzersiz zamanı. Başlamak için ekrandaki düğmeye basın.', steps: FULL }
+};
+
+let cfg = {}, schedule = [], fired = new Set(), queue = [], act = null, ticker = null;
+
+function say(t) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t);
+  u.lang = 'tr-TR'; u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+function beep() {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    const c = new C();
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = 880; g.gain.value = 0.3;
+    o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime + 0.5);
+  } catch (e) {}
+}
+function chime(text) { beep(); setTimeout(() => say(text), 700); }
+function log(m) {
+  const d = new Date();
+  $('log').innerHTML = `<div>${fmt(d.getHours() * 60 + d.getMinutes())} - ${m}</div>` + $('log').innerHTML;
+}
+
+function build() {
+  const { s, ls, le, e } = cfg;
+  const inLunch = t => t >= ls && t < le;
+  schedule = [];
+  for (let k = 1; ; k++) {
+    const t = s + 60 * k;
+    if (t >= e) break;
+    if (inLunch(t)) continue;
+    schedule.push({ key: 'h' + k, t, type: k % 2 === 1 ? 'walk' : 'micro' });
+  }
+  if (le + 10 < e) schedule.push({ key: 'full', t: le + 10, type: 'full' });
+  for (let t = s + 20; t < e; t += 20) {
+    if (inLunch(t)) continue;
+    schedule.push({ key: 'eye' + t, t, type: 'eye' });
+  }
+  schedule.sort((a, b) => a.t - b.t);
+}
+
+$('startBtn').onclick = () => {
+  cfg = { s: toMin($('start').value), ls: toMin($('lunchStart').value), le: toMin($('lunchEnd').value), e: toMin($('end').value) };
+  if (!(cfg.s < cfg.ls && cfg.ls < cfg.le && cfg.le < cfg.e)) {
+    alert('Saatler sırayla olmalı: başlangıç < öğle başlangıcı < öğle bitişi < iş bitişi');
+    return;
+  }
+  build();
+  fired = new Set();
+  const now = nowMin();
+  schedule.forEach(ev => { if (ev.t <= now) fired.add(ev.key); });
+  $('setup').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  say('Hareket hatırlatıcısı başlatıldı.');
+  log('Hatırlatıcı başlatıldı');
+  ticker = setInterval(tick, 1000);
+  tick();
+};
+
+$('resetBtn').onclick = () => {
+  clearInterval(ticker);
+  act = null; queue = [];
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  ['alert', 'session'].forEach(id => $(id).classList.add('hidden'));
+  $('app').classList.add('hidden');
+  $('setup').classList.remove('hidden');
+};
+
+$('aBtn').onclick = () => {
+  if (!act || act.state !== 'wait') return;
+  act.state = 'run';
+  act.start = Date.now();
+  act.total = act.def.steps.reduce((s, x) => s + x.sec, 0);
+  act.idx = -1;
+  $('alert').classList.add('hidden');
+  $('session').classList.remove('hidden');
+};
+
+$('stopBtn').onclick = () => {
+  if (!act) return;
+  log(act.def.title + ' erken bitirildi');
+  act = null;
+  $('session').classList.add('hidden');
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+};
+
+function check() {
+  const now = nowMin();
+  schedule.forEach(ev => {
+    if (fired.has(ev.key) || now < ev.t) return;
+    fired.add(ev.key);
+    if (ev.type === 'eye') {
+      if (!act && queue.length === 0) say('Gözlerinizi 6 metre uzaktaki bir noktaya 20 saniye çevirin.');
+    } else {
+      queue.push(ev);
+    }
+  });
+  if (!act && queue.length) showAlert(queue.shift());
+}
+
+function showAlert(ev) {
+  const d = DEFS[ev.type];
+  act = { def: d, state: 'wait', type: ev.type };
+  $('session').classList.add('hidden');
+  $('alert').classList.remove('hidden');
+  $('aIcon').textContent = d.icon;
+  $('aTitle').textContent = d.title;
+  $('aText').textContent = d.text;
+  $('aBtn').textContent = d.btn;
+  chime(d.voice);
+  log(d.title);
+}
+
+function finish() {
+  const title = act.def.title;
+  act = null;
+  $('session').classList.add('hidden');
+  chime('Süre doldu. Masanıza dönebilirsiniz.');
+  log(title + ' tamamlandı');
+}
+
+function tick() {
+  check();
+
+  const next = schedule.find(e => !fired.has(e.key) && e.type !== 'eye');
+  $('nextInfo').textContent = next
+    ? `Sonraki hatırlatma: ${fmt(next.t)} - ${DEFS[next.type].title}`
+    : 'Bugünkü hatırlatmalar tamamlandı.';
+  const now = nowMin();
+  $('status').textContent = now < cfg.s ? 'Mesai henüz başlamadı.'
+    : now >= cfg.e ? 'Mesai bitti. İyi dinlenmeler!'
+    : 'Çalışıyorsunuz. Hatırlatmalar aktif.';
+
+  if (!act || act.state !== 'run') return;
+
+  const el = (Date.now() - act.start) / 1000;
+  if (el >= act.total) { finish(); return; }
+
+  let acc = 0, idx = 0;
+  for (let i = 0; i < act.def.steps.length; i++) {
+    if (el < acc + act.def.steps[i].sec) { idx = i; break; }
+    acc += act.def.steps[i].sec;
+  }
+  const rem = Math.ceil(act.total - el);
+  $('timer').textContent = pad(Math.floor(rem / 60)) + ':' + pad(rem % 60);
+
+  if (idx !== act.idx) {
+    act.idx = idx;
+    const st = act.def.steps[idx];
+    $('sIcon').textContent = st.icon;
+    $('sTitle').textContent = st.title;
+    $('sText').textContent = st.text;
+    say(st.title + '. ' + st.text);
+  }
+}
+</script>
+</body>
+</html>
