@@ -133,19 +133,30 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
 }
 
-function notify(title, body, tag) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+async function notify(title, body, tag) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
   const opts = { body, tag, requireInteraction: true };
-  if (swReg) swReg.showNotification(title, opts);
-  else new Notification(title, opts);
+  try {
+    if (swReg && swReg.active) {
+      await swReg.showNotification(title, opts);
+      return true;
+    }
+  } catch (e) { console.warn('SW bildirimi başarısız:', e); }
+  try {
+    new Notification(title, opts);
+    return true;
+  } catch (e) { console.warn('Bildirim başarısız:', e); return false; }
 }
 
-$('testBtn').onclick = () => {
+$('testBtn').onclick = async () => {
   if (!('Notification' in window)) { alert('Bu tarayıcı bildirimleri desteklemiyor.'); return; }
-  Notification.requestPermission().then(p => {
-    if (p === 'granted') notify('✅ Test', 'Bildirimler çalışıyor.', 'test');
-    else alert('Bildirim izni verilmedi. Chrome adres çubuğundaki kilit simgesinden bildirimlere izin verin.');
-  });
+  const p = await Notification.requestPermission();
+  if (p !== 'granted') {
+    alert('Bildirim izni verilmedi. Chrome adres çubuğundaki kilit simgesinden bildirimlere izin verin.');
+    return;
+  }
+  const ok = await notify('✅ Test', 'Bildirimler çalışıyor.', 'test');
+  if (!ok) alert('Bildirim gösterilemedi. Konsoldaki hata mesajını paylaşın.');
 };
   
 function askPermission() {
