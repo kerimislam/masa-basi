@@ -149,6 +149,8 @@ async function notify(title, body, tag) {
 }
 
 $('testBtn').onclick = async () => {
+  unlockAudio();
+  playAlert('Ses testi');
   if (!('Notification' in window)) { alert('Bu tarayıcı bildirimleri desteklemiyor.'); return; }
   const p = await Notification.requestPermission();
   if (p !== 'granted') {
@@ -172,6 +174,47 @@ function askPermission() {
     $('notifWarn').classList.toggle('hidden', Notification.permission === 'granted');
   }
 }
+
+let audioCtx = null;
+
+function unlockAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) {}
+}
+
+function beep(times = 2) {
+  if (!audioCtx) return;
+  for (let i = 0; i < times; i++) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + i * 0.35;
+    gain.gain.setValueAtTime(0.3, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  }
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'tr-TR';
+  u.rate = 1;
+  speechSynthesis.speak(u);
+}
+
+function playAlert(text) {
+  beep(2);
+  speak(text);
+}
+
 
 function log(m) {
   const d = new Date();
@@ -197,6 +240,7 @@ function build() {
 }
 
 $('startBtn').onclick = () => {
+  unlockAudio();
   const v = { start: $('start').value, lunchStart: $('lunchStart').value, lunchEnd: $('lunchEnd').value, end: $('end').value };
   cfg = { s: toMin(v.start), ls: toMin(v.lunchStart), le: toMin(v.lunchEnd), e: toMin(v.end) };
   if (!(cfg.s < cfg.ls && cfg.ls < cfg.le && cfg.le < cfg.e)) {
@@ -268,6 +312,8 @@ function check() {
     if (ev.type === 'eye') {
       if (!act && queue.length === 0) {
         notify('👀 Göz molası', 'Gözlerinizi 6 metre uzaktaki bir noktaya 20 saniye çevirin.', 'eye');
+        beep(1);
+        playAlert('Göz molası. Gözlerinizi 6 metre uzaktaki bir noktaya 20 saniye çevirin.');
         log('Göz hatırlatıcısı gönderildi');
       }
     } else {
@@ -287,6 +333,7 @@ function showAlert(ev) {
   $('aText').textContent = d.text;
   $('aBtn').textContent = d.btn;
   notify(d.icon + ' ' + d.title, d.text, ev.key);
+  playAlert(d.title + '. ' + d.text);
   log(d.title);
 }
 
@@ -295,6 +342,7 @@ function finish() {
   act = null;
   $('session').classList.add('hidden');
   notify('✅ Süre doldu', 'Masanıza dönebilirsiniz.', 'done');
+  playAlert('Süre doldu. Masanıza dönebilirsiniz.');
   log(title + ' tamamlandı');
 }
 
