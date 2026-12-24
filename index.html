@@ -44,7 +44,7 @@
   <div id="app" class="hidden">
     <div id="status"></div>
     <div id="nextInfo" class="text center"></div>
-
+    <div id="countdown" class="timer" style="font-size:44px"></div>
     <div id="alert" class="hidden">
       <div id="aIcon" class="visual anim"></div>
       <h2 id="aTitle" class="center"></h2>
@@ -231,9 +231,20 @@ function tick() {
   check();
 
   const next = schedule.find(e => !fired.has(e.key) && e.type !== 'eye');
-  $('nextInfo').textContent = next
-    ? `Sonraki hatırlatma: ${fmt(next.t)} - ${DEFS[next.type].title}`
-    : 'Bugünkü hatırlatmalar tamamlandı.';
+  if (next) {
+    $('nextInfo').textContent = `Sonraki hatırlatma: ${fmt(next.t)} - ${DEFS[next.type].title}`;
+    const d = new Date();
+    const nowSec = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    const left = Math.max(0, next.t * 60 - nowSec);
+    const h = Math.floor(left / 3600);
+    const m = Math.floor((left % 3600) / 60);
+    const s = left % 60;
+    $('countdown').textContent = (h > 0 ? pad(h) + ':' : '') + pad(m) + ':' + pad(s);
+  } else {
+    $('nextInfo').textContent = 'Bugünkü hatırlatmalar tamamlandı.';
+    $('countdown').textContent = '';
+  }
+  
   const now = nowMin();
   $('status').textContent = now < cfg.s ? 'Mesai henüz başlamadı.'
     : now >= cfg.e ? 'Mesai bitti. İyi dinlenmeler!'
