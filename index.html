@@ -160,11 +160,17 @@ $('testBtn').onclick = async () => {
 };
   
 function askPermission() {
-  if (!('Notification' in window)) { $('notifWarn').classList.remove('hidden'); return; }
-  if (Notification.permission === 'default') Notification.requestPermission().then(p => {
-    $('notifWarn').classList.toggle('hidden', p === 'granted');
-  });
-  else $('notifWarn').classList.toggle('hidden', Notification.permission === 'granted');
+  if (!('Notification' in window)) {
+    $('notifWarn').classList.remove('hidden');
+    return;
+  }
+  if (Notification.permission === 'default') {
+    Notification.requestPermission().then(p => {
+      $('notifWarn').classList.toggle('hidden', p === 'granted');
+    });
+  } else {
+    $('notifWarn').classList.toggle('hidden', Notification.permission === 'granted');
+  }
 }
 
 function log(m) {
