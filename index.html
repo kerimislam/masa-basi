@@ -21,7 +21,9 @@
   .center{text-align:center}
   .text{font-size:15px;color:#475569;line-height:1.5}
   .timer{font-size:56px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin:12px 0}
+  #countdown{font-size:44px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin:8px 0;color:#2563eb}
   #log{font-size:13px;color:#64748b;max-height:140px;overflow:auto;border-top:1px solid #e2e8f0;margin-top:12px;padding-top:8px}
+  .warn{font-size:13px;color:#b45309;background:#fef3c7;padding:10px;border-radius:8px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -38,13 +40,16 @@
     <label>İş bitişi</label>
     <input type="time" id="end" value="18:00">
     <button id="startBtn">Başlat</button>
-    <p class="text">Her saat başı kısa hareket molası, başlangıçtan 1 saat sonra ve sonrasında her 2 saatte bir yürüme uyarısı, öğle arasından 10 dakika sonra tam egzersiz ve her 20 dakikada bir göz hatırlatıcısı gelir. Uyarılar sesli okunur.</p>
+    <button id="defaultBtn" class="sec">Varsayılana sıfırla</button>
+    <p class="text">Her saat başı kısa hareket molası, başlangıçtan 1 saat sonra ve sonrasında her 2 saatte bir yürüme uyarısı, öğle arasından 10 dakika sonra tam egzersiz ve her 20 dakikada bir göz hatırlatıcısı gelir. Uyarılar masaüstü bildirimi olarak gelir.</p>
+    <div id="notifWarn" class="warn hidden">Bildirimler kapalı. Tarayıcı izin isteğini kabul edin, ya da macOS Sistem Ayarları › Bildirimler bölümünden tarayıcıya izin verin.</div>
   </div>
 
   <div id="app" class="hidden">
     <div id="status"></div>
     <div id="nextInfo" class="text center"></div>
-    <div id="countdown" class="timer" style="font-size:44px"></div>
+    <div id="countdown"></div>
+
     <div id="alert" class="hidden">
       <div id="aIcon" class="visual anim"></div>
       <h2 id="aTitle" class="center"></h2>
@@ -62,6 +67,7 @@
 
     <div id="log"></div>
     <button id="resetBtn" class="sec">Ayarlara dön</button>
+    <button id="clearBtn" class="sec">Ayarları sıfırla (kayıtlı saatleri sil)</button>
   </div>
 </div>
 
@@ -71,6 +77,8 @@ const pad = n => String(n).padStart(2, '0');
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const fmt = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const KEY = 'masaBasiCfg';
+const DEFAULTS = { start: '09:00', lunchStart: '12:30', lunchEnd: '13:30', end: '18:00' };
 
 const MICRO = [
   { icon: '🙂', title: 'Çene çekme', text: 'Başınızı düz tutun, çenenizi yavaşça geriye çekin. Bırakın.', sec: 15 },
@@ -99,31 +107,37 @@ const WALK = [
 ];
 
 const DEFS = {
-  walk:  { icon: '🚶', title: 'Ayağa kalkın ve yürüyün!', text: 'Masanızdan kalkın. Kalktığınızda düğmeye basın, 10 dakikalık yürüyüş sayacı başlasın.', btn: 'Kalktım, 10 dk yürüyüş', voice: 'Ayağa kalkın ve yürüyün. Kalktığınızda ekrandaki düğmeye basın.', steps: WALK },
-  micro: { icon: '🙆', title: 'Kısa hareket molası', text: 'Oturduğunuz yerde 1 dakikalık boyun, omuz, bilek ve ayak hareketleri.', btn: 'Başla (1 dk)', voice: 'Kısa hareket molası. Başlamak için ekrandaki düğmeye basın.', steps: MICRO },
-  full:  { icon: '🧘', title: '10 dakikalık tam egzersiz', text: 'Öğle sonrası tam egzersiz. Oturduğunuz yerde 8 hareketi sırayla yapın.', btn: 'Egzersize başla (10 dk)', voice: 'On dakikalık tam egzersiz zamanı. Başlamak için ekrandaki düğmeye basın.', steps: FULL }
+  walk:  { icon: '🚶', title: 'Ayağa kalkın ve yürüyün!', text: 'Masanızdan kalkın. Kalktığınızda düğmeye basın, 10 dakikalık yürüyüş sayacı başlasın.', btn: 'Kalktım, 10 dk yürüyüş', steps: WALK },
+  micro: { icon: '🙆', title: 'Kısa hareket molası', text: 'Oturduğunuz yerde 1 dakikalık boyun, omuz, bilek ve ayak hareketleri.', btn: 'Başla (1 dk)', steps: MICRO },
+  full:  { icon: '🧘', title: '10 dakikalık tam egzersiz', text: 'Öğle sonrası tam egzersiz. Oturduğunuz yerde 8 hareketi sırayla yapın.', btn: 'Egzersize başla (10 dk)', steps: FULL }
 };
 
 let cfg = {}, schedule = [], fired = new Set(), queue = [], act = null, ticker = null;
 
-function say(t) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(t);
-  u.lang = 'tr-TR'; u.rate = 0.95;
-  speechSynthesis.speak(u);
+// ---- Kayıt / sıfırlama ----
+function loadSaved() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  const v = saved || DEFAULTS;
+  $('start').value = v.start; $('lunchStart').value = v.lunchStart;
+  $('lunchEnd').value = v.lunchEnd; $('end').value = v.end;
 }
-function beep() {
-  try {
-    const C = window.AudioContext || window.webkitAudioContext;
-    const c = new C();
-    const o = c.createOscillator(), g = c.createGain();
-    o.frequency.value = 880; g.gain.value = 0.3;
-    o.connect(g); g.connect(c.destination);
-    o.start(); o.stop(c.currentTime + 0.5);
-  } catch (e) {}
+function saveCfg(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
+
+// ---- Bildirim ----
+function notify(title, body, tag) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const n = new Notification(title, { body, tag, requireInteraction: true });
+  n.onclick = () => { window.focus(); n.close(); };
 }
-function chime(text) { beep(); setTimeout(() => say(text), 700); }
+function askPermission() {
+  if (!('Notification' in window)) { $('notifWarn').classList.remove('hidden'); return; }
+  if (Notification.permission === 'default') Notification.requestPermission().then(p => {
+    $('notifWarn').classList.toggle('hidden', p === 'granted');
+  });
+  else $('notifWarn').classList.toggle('hidden', Notification.permission === 'granted');
+}
+
 function log(m) {
   const d = new Date();
   $('log').innerHTML = `<div>${fmt(d.getHours() * 60 + d.getMinutes())} - ${m}</div>` + $('log').innerHTML;
@@ -148,30 +162,50 @@ function build() {
 }
 
 $('startBtn').onclick = () => {
-  cfg = { s: toMin($('start').value), ls: toMin($('lunchStart').value), le: toMin($('lunchEnd').value), e: toMin($('end').value) };
+  const v = { start: $('start').value, lunchStart: $('lunchStart').value, lunchEnd: $('lunchEnd').value, end: $('end').value };
+  cfg = { s: toMin(v.start), ls: toMin(v.lunchStart), le: toMin(v.lunchEnd), e: toMin(v.end) };
   if (!(cfg.s < cfg.ls && cfg.ls < cfg.le && cfg.le < cfg.e)) {
     alert('Saatler sırayla olmalı: başlangıç < öğle başlangıcı < öğle bitişi < iş bitişi');
     return;
   }
+  saveCfg(v);
+  askPermission();
   build();
   fired = new Set();
   const now = nowMin();
   schedule.forEach(ev => { if (ev.t <= now) fired.add(ev.key); });
   $('setup').classList.add('hidden');
   $('app').classList.remove('hidden');
-  say('Hareket hatırlatıcısı başlatıldı.');
   log('Hatırlatıcı başlatıldı');
+  clearInterval(ticker);
   ticker = setInterval(tick, 1000);
   tick();
 };
 
-$('resetBtn').onclick = () => {
+$('defaultBtn').onclick = () => { loadDefaults(); };
+
+function loadDefaults() {
+  $('start').value = DEFAULTS.start; $('lunchStart').value = DEFAULTS.lunchStart;
+  $('lunchEnd').value = DEFAULTS.lunchEnd; $('end').value = DEFAULTS.end;
+}
+
+function stopAll() {
   clearInterval(ticker);
-  act = null; queue = [];
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  act = null; queue = []; fired = new Set();
   ['alert', 'session'].forEach(id => $(id).classList.add('hidden'));
   $('app').classList.add('hidden');
   $('setup').classList.remove('hidden');
+  $('log').innerHTML = '';
+  $('countdown').textContent = '';
+}
+
+$('resetBtn').onclick = () => { stopAll(); loadSaved(); };
+
+$('clearBtn').onclick = () => {
+  if (!confirm('Kayıtlı saatler silinecek ve hatırlatıcı durdurulacak. Emin misiniz?')) return;
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  stopAll();
+  loadDefaults();
 };
 
 $('aBtn').onclick = () => {
@@ -189,7 +223,6 @@ $('stopBtn').onclick = () => {
   log(act.def.title + ' erken bitirildi');
   act = null;
   $('session').classList.add('hidden');
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
 };
 
 function check() {
@@ -198,7 +231,10 @@ function check() {
     if (fired.has(ev.key) || now < ev.t) return;
     fired.add(ev.key);
     if (ev.type === 'eye') {
-      if (!act && queue.length === 0) say('Gözlerinizi 6 metre uzaktaki bir noktaya 20 saniye çevirin.');
+      if (!act && queue.length === 0) {
+        notify('👀 Göz molası', 'Gözlerinizi 6 metre uzaktaki bir noktaya 20 saniye çevirin.', 'eye');
+        log('Göz hatırlatıcısı gönderildi');
+      }
     } else {
       queue.push(ev);
     }
@@ -215,7 +251,7 @@ function showAlert(ev) {
   $('aTitle').textContent = d.title;
   $('aText').textContent = d.text;
   $('aBtn').textContent = d.btn;
-  chime(d.voice);
+  notify(d.icon + ' ' + d.title, d.text, ev.key);
   log(d.title);
 }
 
@@ -223,7 +259,7 @@ function finish() {
   const title = act.def.title;
   act = null;
   $('session').classList.add('hidden');
-  chime('Süre doldu. Masanıza dönebilirsiniz.');
+  notify('✅ Süre doldu', 'Masanıza dönebilirsiniz.', 'done');
   log(title + ' tamamlandı');
 }
 
@@ -244,7 +280,7 @@ function tick() {
     $('nextInfo').textContent = 'Bugünkü hatırlatmalar tamamlandı.';
     $('countdown').textContent = '';
   }
-  
+
   const now = nowMin();
   $('status').textContent = now < cfg.s ? 'Mesai henüz başlamadı.'
     : now >= cfg.e ? 'Mesai bitti. İyi dinlenmeler!'
@@ -269,9 +305,10 @@ function tick() {
     $('sIcon').textContent = st.icon;
     $('sTitle').textContent = st.title;
     $('sText').textContent = st.text;
-    say(st.title + '. ' + st.text);
   }
 }
+
+loadSaved();
 </script>
 </body>
 </html>
